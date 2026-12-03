@@ -11,6 +11,22 @@
       "Resource": "arn:aws:s3:::*"
     },
     {
+      "Sid": "LogSecurityIncidentsToDynamoDB",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:PutItem"
+      ],
+      "Resource": "arn:aws:dynamodb:*:*:table/SecurityAuditLogs"
+    },
+    {
+      "Sid": "PublishSecurityAlertsToSNS",
+      "Effect": "Allow",
+      "Action": [
+        "sns:Publish"
+      ],
+      "Resource": "arn:aws:sns:*:*:cloud-security-alerts"
+    },
+    {
       "Sid": "CloudWatchLogging",
       "Effect": "Allow",
       "Action": [
