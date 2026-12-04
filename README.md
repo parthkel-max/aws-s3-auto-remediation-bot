@@ -1,39 +1,33 @@
-# Automated AWS S3 Public-Access Remediation Engine
+# Automated AWS Cloud Security Auto-Remediation Engine (CSPM)
 
-An event-driven Cloud Security Posture Management (CSPM) automation pipeline built on AWS that detects unauthorized modifications to S3 bucket public-access settings in real time and automatically re-locks the bucket within seconds.
+An event-driven Cloud Security Posture Management (CSPM) automation pipeline built on AWS that detects high-risk storage and network misconfigurations in real time, automatically remediates them within seconds, logs forensic records to DynamoDB, and dispatches instant SOC email alerts via SNS.
 
-## Problem Statement
-Misconfigured Amazon S3 buckets with public read/write access remain one of the most common causes of enterprise cloud data breaches. Relying on manual audits leaves a critical exposure window between when a misconfiguration occurs and when a security engineer notices it.
+## Security Guardrails Implemented
+1. **S3 Public Access Enforcement:** Detects `PutBucketPublicAccessBlock` and `DeleteBucketPublicAccessBlock` events and automatically restores all four `BlockPublicAccess` settings.
+2. **Tag-Based Exception Handling:** Inspects bucket tags (`SecurityException=Approved`) before enforcing remediation so legitimate static-hosting buckets are exempted and logged without disruption.
+3. **EC2 Network Firewall Protection:** Detects `AuthorizeSecurityGroupIngress` calls exposing **SSH (Port 22)** or **RDP (Port 3389)** to `0.0.0.0/0` and automatically revokes the insecure inbound rule.
+4. **Loop Prevention & Audit Trail:** Filters out self-triggered remediation events (`userIdentity.arn`) to prevent infinite feedback loops, writes immutable incident records to **Amazon DynamoDB**, and publishes real-time alerts via **Amazon SNS**.
 
 ## Architecture & Workflow
-```text
-[S3 Bucket Modified] 
-        │
-        ▼
-[AWS CloudTrail] (Logs S3 API call)
-        │
-        ▼
-[Amazon EventBridge] (Captures S3 management event in real time)
-        │
-        ▼
-[AWS Lambda (Python / Boto3)] (Executes PutPublicAccessBlock API)
-        │
-        ▼
-[S3 Bucket Re-Locked] (All 4 Block Public Access settings enforced)
-```
+* **1. Detection:** User modifies S3 public access or opens EC2 Port 22/3389 to `0.0.0.0/0` → **AWS CloudTrail** logs the management API event.
+* **2. Routing:** **Amazon EventBridge** matches S3 and EC2 API events in real time and invokes **AWS Lambda**.
+* **3. Remediation & Governance:** **Python (`boto3`)** re-locks S3 or revokes the open EC2 ingress rule, writes an immutable audit record to **Amazon DynamoDB**, and sends an instant SOC alert via **Amazon SNS**.
+
+## Proof of Execution
+### Event-Driven Architecture in AWS Lambda
+![Lambda EventBridge Trigger](lambda-architecture.png)
+
+### Live Auto-Remediation Log (CloudWatch)
+![CloudWatch Remediation Success](cloudwatch-remediation-log.png)
 
 ## AWS Services & Tech Stack
 * **Compute:** AWS Lambda (Python 3.15, `boto3`)
 * **Detection & Routing:** AWS CloudTrail, Amazon EventBridge
-* **Storage & Governance:** Amazon S3 (`BlockPublicAccess`), AWS IAM (Least-Privilege Policy)
-* **Monitoring:** Amazon CloudWatch Logs
+* **Guardrails:** Amazon S3 (`BlockPublicAccess`), Amazon EC2 (`Security Groups`)
+* **Governance & Alerting:** AWS IAM (Least-Privilege JSON Policy), Amazon DynamoDB, Amazon SNS, Amazon CloudWatch Logs
 
 ## Setup & Deployment Guide
-1. **Enable CloudTrail:** Create a management trail in AWS CloudTrail to capture S3 API activity.
-2. **Deploy Lambda Function:** Create a Python Lambda function using `lambda_function.py` and attach the least-privilege permissions defined in `iam_least_privilege_policy.json`.
-3. **Configure EventBridge Trigger:** Add an EventBridge rule listening to `AWS API Call via CloudTrail` events from `aws.s3` targeting the Lambda function.
-4. **Verify Remediation:** Disable *Block all public access* on a test S3 bucket; EventBridge triggers Lambda within ~3–5 seconds to automatically restore all four public-access blocks.
-
-## Future Enhancements
-* Integrate **Amazon SNS** to dispatch real-time email/Slack alerts containing the bucket name, user identity, and timestamp upon remediation.
-* Extend EventBridge rules to detect and revoke overly permissive EC2 Security Group rules (`0.0.0.0/0` on SSH port 22).
+1. **Enable CloudTrail:** Create a management trail in AWS CloudTrail to capture S3 and EC2 management API events.
+2. **Create SNS Topic & DynamoDB Table:** Create an SNS standard topic (`cloud-security-alerts`) with an email subscription and a DynamoDB table (`SecurityAuditLogs`) with partition key `IncidentId` (`String`).
+3. **Deploy Lambda Function:** Create a Python Lambda function using `lambda_function.py`, set the `SNS_TOPIC_ARN` environment variable, and attach the permissions defined in `iam_least_privilege_policy.json`.
+4. **Configure EventBridge Triggers:** Attach EventBridge rules listening to `AWS API Call via CloudTrail` events for both `aws.s3` and `aws.ec2`.
