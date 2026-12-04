@@ -1,12 +1,12 @@
 # Automated AWS Cloud Security Auto-Remediation Engine (CSPM)
 
-An event-driven Cloud Security Posture Management (CSPM) automation pipeline built on AWS that detects high-risk storage and network misconfigurations in real time, automatically remediates them within seconds, logs forensic records to DynamoDB, and dispatches instant SOC email alerts via SNS.
+An event-driven Cloud Security Posture Management (CSPM) automation pipeline built on AWS that detects high-risk storage and network misconfigurations in real time, automatically remediates them within seconds, logs immutable forensic records to DynamoDB, dispatches instant SOC email alerts via SNS, and provisions cleanly via **Terraform (Infrastructure as Code)**.
 
 ## Security Guardrails Implemented
 1. **S3 Public Access Enforcement:** Detects `PutBucketPublicAccessBlock` and `DeleteBucketPublicAccessBlock` events and automatically restores all four `BlockPublicAccess` settings.
 2. **Tag-Based Exception Handling:** Inspects bucket tags (`SecurityException=Approved`) before enforcing remediation so legitimate static-hosting buckets are exempted and logged without disruption.
 3. **EC2 Network Firewall Protection:** Detects `AuthorizeSecurityGroupIngress` calls exposing **SSH (Port 22)** or **RDP (Port 3389)** to `0.0.0.0/0` and automatically revokes the insecure inbound rule.
-4. **Loop Prevention & Audit Trail:** Filters out self-triggered remediation events (`userIdentity.arn`) to prevent infinite feedback loops, writes immutable incident records to **Amazon DynamoDB**, and publishes real-time alerts via **Amazon SNS**.
+4. **Loop Prevention & Audit Trail:** Filters out self-triggered remediation events via EventBridge `"anything-but"` rules and `userIdentity.arn` checks, writes immutable incident records to **Amazon DynamoDB**, and publishes real-time alerts via **Amazon SNS**.
 
 ## Architecture & Workflow
 * **1. Detection:** User modifies S3 public access or opens EC2 Port 22/3389 to `0.0.0.0/0` → **AWS CloudTrail** logs the management API event.
@@ -20,14 +20,19 @@ An event-driven Cloud Security Posture Management (CSPM) automation pipeline bui
 ### Live Auto-Remediation Log (CloudWatch)
 ![CloudWatch Remediation Success](cloudwatch-remediation-log.png)
 
+## Infrastructure as Code (Terraform)
+All AWS resources—including the Lambda function, EventBridge rules, SNS topic, DynamoDB audit table, and Least-Privilege IAM role—are codified inside `terraform/main.tf`:
+
+```bash
+cd terraform
+terraform init
+terraform plan -var="alert_email=your-email@example.com"
+terraform apply -var="alert_email=your-email@example.com"
+```
+
 ## AWS Services & Tech Stack
-* **Compute:** AWS Lambda (Python 3.15, `boto3`)
+* **Infrastructure as Code:** Terraform (`hashicorp/aws`)
+* **Compute:** AWS Lambda (Python 3.12, `boto3`)
 * **Detection & Routing:** AWS CloudTrail, Amazon EventBridge
 * **Guardrails:** Amazon S3 (`BlockPublicAccess`), Amazon EC2 (`Security Groups`)
 * **Governance & Alerting:** AWS IAM (Least-Privilege JSON Policy), Amazon DynamoDB, Amazon SNS, Amazon CloudWatch Logs
-
-## Setup & Deployment Guide
-1. **Enable CloudTrail:** Create a management trail in AWS CloudTrail to capture S3 and EC2 management API events.
-2. **Create SNS Topic & DynamoDB Table:** Create an SNS standard topic (`cloud-security-alerts`) with an email subscription and a DynamoDB table (`SecurityAuditLogs`) with partition key `IncidentId` (`String`).
-3. **Deploy Lambda Function:** Create a Python Lambda function using `lambda_function.py`, set the `SNS_TOPIC_ARN` environment variable, and attach the permissions defined in `iam_least_privilege_policy.json`.
-4. **Configure EventBridge Triggers:** Attach EventBridge rules listening to `AWS API Call via CloudTrail` events for both `aws.s3` and `aws.ec2`.
