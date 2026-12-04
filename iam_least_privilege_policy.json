@@ -2,13 +2,22 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "EnforceS3BlockPublicAccess",
+      "Sid": "EnforceS3BlockPublicAccessAndReadTags",
       "Effect": "Allow",
       "Action": [
         "s3:PutBucketPublicAccessBlock",
-        "s3:GetBucketPublicAccessBlock"
+        "s3:GetBucketPublicAccessBlock",
+        "s3:GetBucketTagging"
       ],
       "Resource": "arn:aws:s3:::*"
+    },
+    {
+      "Sid": "RevokeInsecureEC2SecurityGroupRules",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:RevokeSecurityGroupIngress"
+      ],
+      "Resource": "*"
     },
     {
       "Sid": "LogSecurityIncidentsToDynamoDB",
